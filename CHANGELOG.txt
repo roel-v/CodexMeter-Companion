@@ -3,6 +3,13 @@ CodexMeter Companion changelog
 Entries are grouped by release date, newest first. Application versions are
 recorded separately; firmware changes are noted where applicable.
 
+2026-12-15 — windows-c6-2026.12.15 (Windows 3.12.3.11)
+- Add opt-in signed automatic Windows updates with startup checks and rollback.
+  Notify only remains the default. Disabled checks stay disabled.
+- Correct the release baseline so the companion recognizes its own version.
+- Read sidebar assignments and unread badges from Codex Desktop's SQLite settings.
+  Older installations without that database still use JSON. Firmware is unchanged.
+
 2026-11-27 — windows-c6-2026.11.27 (Windows 3.12.3.9)
 - Fix an undercount of running and waiting chats. The companion now recognizes chats that
   Codex Desktop assigns to a sidebar section, project, or pin in SQLite, alongside chats

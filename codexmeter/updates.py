@@ -1,4 +1,4 @@
-"""Read-only GitHub release discovery. Never fetch or execute release assets."""
+"""Stable release discovery, user preferences and optional signed updates."""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +22,7 @@ REPOSITORY_ID = 1432451927
 RELEASES_URL = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repositories/{REPOSITORY_ID}/releases/latest"
 # Keep the historical tag format so installed clients can recognize new releases.
-CURRENT_RELEASE = "windows-c6-2026.11.19.2"
+CURRENT_RELEASE = "windows-c6-2026.12.15"
 APP_VERSION = __version__
 _LOCK = threading.RLock()
 
@@ -62,25 +62,73 @@ class UpdateStore:
     def preferences_path(self):
         return self.path.with_suffix(".preferences.json")
 
-    def automatic_enabled(self):
+    def mode(self):
         try:
-            preferences = json.loads(self.preferences_path.read_text(encoding="utf-8"))
-            return isinstance(preferences, dict) and preferences.get("automatic_checks") is True
+            data = json.loads(self.preferences_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return True
+            return "notify"
         except (OSError, ValueError):
-            # A broken preference file must not silently re-enable network checks.
-            return False
+            return "disabled"
+        if not isinstance(data, dict) or data.get("automatic_checks") is not True:
+            return "disabled"
+        # Old users agreed to notifications only. Installation requires explicit opt-in.
+        return "automatic" if data.get("install_updates") is True else "notify"
+
+    def automatic_enabled(self):
+        return self.mode() != "disabled"
+
+    def set_mode(self, mode):
+        if mode not in ("automatic", "notify", "disabled"):
+            raise ValueError("Unknown update mode")
+        atomic_write_json(self.preferences_path, {
+            "automatic_checks": mode != "disabled", "install_updates": mode == "automatic"})
 
     def set_automatic(self, enabled: bool):
-        # Separate from cached results so an in-flight request cannot overwrite
-        # the user's choice, or hold the UI behind the network request lock.
-        atomic_write_json(self.preferences_path, {"automatic_checks": bool(enabled)})
+        self.set_mode("notify" if enabled else "disabled")
+
+    @property
+    def install_path(self):
+        return self.path.with_suffix(".install.json")
+
+    def record_install(self, tag, status, message):
+        atomic_write_json(self.install_path, {"tag": tag, "status": status, "message": message,
+                                             "time": time.time()})
+
+    def install_status(self):
+        try:
+            data = json.loads(self.install_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def maybe_install(self, state, launch):
+        if (self.mode() != "automatic" or state.get("state") != "available"
+                or state.get("current") != self.current):
+            return False
+        tag = state["tag"]
+        if release_key(tag) <= release_key(self.current):
+            return False
+        last = self.install_status()
+        if last.get("tag") == tag:
+            if last.get("status") == "pending" and time.time() - last.get("time", 0) > 600:
+                self.record_install(tag, "failed", "Installation interrupted. Choose Retry install to try again.")
+            return self.install_status().get("status") == "pending"
+        try:
+            launch(self, tag)
+            return True
+        except Exception as exc:
+            self.record_install(tag, "failed", f"Could not start the updater ({type(exc).__name__}).")
+            return False
 
     def display_message(self):
         if not self.automatic_enabled():
             return "Automatic GitHub release checks and notifications are off. Check now still makes a manual request."
-        return self.status()["message"]
+        state = self.status()
+        attempt = self.install_status()
+        if (self.mode() == "automatic" and state.get("state") == "available"
+                and attempt.get("tag") == state.get("tag") and attempt.get("message")):
+            return attempt["message"]
+        return state["message"]
 
     def status(self):
         try:
@@ -146,12 +194,14 @@ async def update_monitor_loop(stop_event, desktop=None):
     store = UpdateStore()
     while not stop_event.is_set():
         try:
-            await asyncio.to_thread(store.check)
-            if desktop is not None:
+            state = await asyncio.to_thread(store.check)
+            from .auto_update import launch_update
+            installing = await asyncio.to_thread(store.maybe_install, state, launch_update)
+            if desktop is not None and not installing:
                 await asyncio.to_thread(store.notify_once, desktop)
         except Exception:
             logging.exception("Release check unavailable; bridge continues")
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=3600)
+            await asyncio.wait_for(stop_event.wait(), timeout=30)
         except asyncio.TimeoutError:
             pass

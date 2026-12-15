@@ -18,18 +18,22 @@ def show_updates(root, store=None):
     ttk.Label(frame, text=f"Windows app {APP_VERSION}\nRelease baseline: {CURRENT_RELEASE}").pack(anchor="w")
     status = tk.StringVar(value=store.display_message())
     ttk.Label(frame, textvariable=status, wraplength=500).pack(anchor="w", pady=14)
-    automatic = tk.BooleanVar(value=store.automatic_enabled())
+    mode = tk.StringVar(value=store.mode())
     def save_preference():
         try:
-            store.set_automatic(automatic.get())
-            status.set(store.display_message())
+            store.set_mode(mode.get())
+            refresh()
         except OSError:
-            automatic.set(store.automatic_enabled())
-            messagebox.showerror("Update checks", "Could not save this preference. The previous setting remains active.", parent=dialog)
-    ttk.Checkbutton(frame, text="Automatically check GitHub releases", variable=automatic,
-                    command=save_preference, name="automatic_updates").pack(anchor="w", pady=(0, 8))
-    ttk.Label(frame, text="When off, no background GitHub release requests are made.\nManual checks and opening GitHub still contact GitHub.\nOpenAI pricing-page checks are separate and remain enabled.", wraplength=500).pack(anchor="w", pady=(0, 8))
-    ttk.Label(frame, text="Checks daily while running. Notifications appear once per new release.\nNo automatic downloads, installation or firmware flashing.", wraplength=500).pack(anchor="w")
+            mode.set(store.mode())
+            messagebox.showerror("Update checks", "Could not save this preference.", parent=dialog)
+    for value, label in [
+            ("automatic", "Automatic — verify, install and restart the Windows companion"),
+            ("notify", "Notify only — check daily and let me install releases"),
+            ("disabled", "Disabled — check only when I click Check now")]:
+        ttk.Radiobutton(frame, text=label, variable=mode, value=value,
+                        command=save_preference, name="updates_" + value).pack(anchor="w", pady=2)
+    ttk.Label(frame, text="Automatic installation requires the standalone Windows app. It briefly pauses display updates. Firmware is always manual. Pricing checks are separate.",
+              wraplength=480).pack(anchor="w", pady=(8, 0))
     actions = ttk.Frame(frame)
     actions.pack(pady=(16, 0))
     results = queue.Queue()
@@ -53,6 +57,28 @@ def show_updates(root, store=None):
         dialog.after(100, poll)
     button = ttk.Button(actions, text="Check now", command=check)
     button.pack(side="left", padx=4)
+    def refresh():
+        status.set(store.display_message())
+        last = store.install_status()
+        can_retry = (store.mode() == "automatic" and last.get("status") == "failed"
+                     and last.get("tag") == store.status().get("tag"))
+        retry_button.configure(state="normal" if can_retry else "disabled")
+
+    def retry():
+        try:
+            store.record_install(None, "retry", "")
+            check()
+        except OSError:
+            status.set("Could not save the retry request.")
+
+    retry_button = ttk.Button(actions, text="Retry install", command=retry)
+    retry_button.pack(side="left", padx=4)
+    def tick():
+        if dialog.winfo_exists():
+            if not button.instate(["disabled"]) and store.mode() == "automatic":
+                refresh()
+            dialog.after(2000, tick)
+    tick()
     ttk.Button(actions, text="Open GitHub release", command=lambda: webbrowser.open(store.release_url())).pack(side="left", padx=4)
     ttk.Button(actions, text="Close", command=dialog.destroy).pack(side="left", padx=4)
     dialog.lift()

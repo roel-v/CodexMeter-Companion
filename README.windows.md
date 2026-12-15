@@ -17,25 +17,52 @@ The display can turn off independently. Use **Keep this PC awake while Codex tur
 panel to change the setting. It takes effect while the bridge is running and is saved for the next login.
 Starting the companion with `--daemon --no-prevent-sleep` disables it for that launch.
 
-## Release notifications
+## Companion updates
 
-While running, the companion checks this fork's latest stable GitHub release
-at most once daily and notifies once per newer dated bundle. Open **Updates**
-from the tray menu or control panel for status, **Check now**, and a link to the
-release page. Nothing is downloaded, installed or flashed automatically.
-Uncheck **Automatically check GitHub releases** in that dialog to disable
-background release requests and notifications. The preference survives restarts.
-**Check now** still makes a request when explicitly clicked; it does not re-enable
-automatic checks. A request already in progress may finish, but disabling checks
-suppresses its notification. OpenAI pricing-page checks are separate and remain
-enabled. The preference is stored locally in `.codexmeter/updates.preferences.json`.
-Failures are shown in the Updates dialog and retried after an hour; they do not
-interrupt the display bridge. Check state is local in `.codexmeter/updates.json`.
-No GitHub login or token is needed. Checks send no usage or chat data.
+Install 3.12.3.11 or later manually once. Quit CodexMeter from the tray, replace
+**CodexMeter.exe** at its original path and launch it again. In the tray or
+control panel, open **Updates** and choose a mode.
 
-Release maintainers must advance `CURRENT_RELEASE` in `codexmeter/updates.py`
-when creating each new bundle. Supported tags are `windows-c6-YYYY.MM.DD` with
-an optional numeric `.N` suffix for another release on the same date.
+| Mode | Behaviour |
+| --- | --- |
+| Automatic | Verify and install future stable Windows releases and restart the companion. |
+| Notify only | Notify once per newer release. You download and install it. This is the default. |
+| Disabled | Skip background release requests and notifications. Manual checks still work. |
+
+Existing installations with background checks disabled retain that setting.
+Checks run daily while the companion is running. Failed queries retry after one
+hour. **Check now** refreshes release information. Selecting Automatic can install
+an already available release on the next poll. Pricing checks are independent.
+No GitHub account or Codex chat data is needed.
+
+Automatic mode needs the packaged Windows app in a writable folder. It verifies
+the Ed25519 signature on the manifest, checks the release, version, platform,
+size and SHA-256 digest, and stages the executable before stopping the bridge.
+It leaves Codex Desktop open and preserves display settings and the startup path.
+The bridge pauses briefly. The updater restores the previous executable if
+the replacement fails its startup check. A failed release is skipped until you
+click **Retry install** or a newer release arrives. Finish device maintenance
+before retrying. Firmware always requires a separate manual installation.
+
+Update preferences, check results and installation status are local in
+`.codexmeter/updates.preferences.json`, `updates.json` and `updates.install.json`.
+The previous companion runs as a temporary installer from the profile's updater
+folder. Automatic updates use a signed manifest. This is separate from Windows
+Authenticode signing.
+
+### Preparing a stable release
+
+Advance `CURRENT_RELEASE` in `codexmeter/updates.py` and `__version__` in
+`codexmeter/__init__.py`. Use `windows-c6-YYYY.MM.DD` with an optional numeric
+`.N` suffix, corresponding release notes in `docs/release-YYYY-MM-DD[.N].md`,
+and a changelog entry. Build and test the final executable. Prepare
+`manifest.json` with the release tag, version, repository, platform
+`windows-x64` and the executable's size and SHA-256 digest, following the
+3.12.3.11 manifest. On the signing workstation, run
+`python scripts/sign_release.py RELEASE_DIRECTORY`. Publish the exact manifest
+bytes and binary `manifest.sig` alongside `CodexMeter.exe`. Verify asset hashes
+before promoting the draft. Keep the private key out of Git and release bundles.
+Losing access to the signing key requires a manual installation to trust a new key.
 
 ## Requirements
 
@@ -365,7 +392,7 @@ and health records. Firmware bundles and evidence are under
 
 ## Desktop and firmware compatibility
 
-Use the Windows executable and the firmware for your specific display from the same release. The C6 and Ball use
+Use the firmware indicated in the Windows release notes for your display. The C6 and Ball use
 separate images; never bypass the flash tool's chip-family check.
 
 Version 3.12.3.5 validates v1 payloads and advertises the metric_validity capability. With its matching desktop,
@@ -376,4 +403,4 @@ the desktop's device status explains that limitation. Connection or ACK alone do
 Open Codex data status / details in the control panel to inspect source health. Unsupported formats cause one tray
 notification. Unknown-cause outages notify once after five awake minutes, excluding startup/resume grace and known
 closed-Codex periods. Details and copied diagnostics remain local; update checks require the existing configured
-background policy or an explicit manual check. No automatic installation or restart is added.
+background policy or an explicit manual check. Only Automatic mode installs Windows releases and restarts the companion.

@@ -31,7 +31,7 @@ from .payloads import Payload, build_activity_payload, build_usage_payload
 from .persistence import atomic_write_json
 from .provider import CodexUsageProvider
 from .pricing import pricing_monitor_loop
-from .updates import update_monitor_loop
+from .updates import APP_VERSION, update_monitor_loop
 from .queueing import put_latest
 from .screen_policy import screen_policy_loop
 from .settings import (
@@ -424,6 +424,8 @@ async def run_daemon(args: argparse.Namespace, desktop=None, diagnostics=None) -
                 device["metric_validity_note"] = (
                     "Update display firmware for correct unknown/partial task counts. Older Ball firmware may show zero.")
         status = {"devices": snapshot, "compatibility": monitor.snapshot(), "validation_mode": validation_mode}
+        status.update(app_version=APP_VERSION, app_pid=os.getpid(), app_path=str(Path(sys.argv[0]).resolve()),
+                      update_start=os.environ.get("CODEXMETER_UPDATE_START"))
         if recovery is not None:
             status["bluetooth_recovery"] = recovery.status()
         if chats is not None:

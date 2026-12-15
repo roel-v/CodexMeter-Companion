@@ -26,7 +26,7 @@ installer or separate Python installation is needed.
 You need Windows 10/11, Codex installed and signed in, a
 supported display, and a USB data cable to flash its firmware.
 
-1. Download **CodexMeter.exe** from the [latest release](https://github.com/roel-v/CodexMeter-Companion/releases/latest). For a new display, download its [firmware and flashing instructions](https://github.com/roel-v/CodexMeter-Companion/releases/tag/windows-c6-2026.11.19).
+1. Download **CodexMeter.exe** from the [latest release](https://github.com/roel-v/CodexMeter-Companion/releases/latest). For a new display, download its [firmware and flashing instructions](https://github.com/roel-v/CodexMeter-Companion/releases/tag/windows-c6-2026.11.25).
 2. Follow the [Waveshare C6 setup](README.windows.md) or
    [Spotpear Ball setup](docs/spotpear-ball.md#build-and-flash) to flash the board.
 3. Run the companion, register your display in the control panel and start the
@@ -147,10 +147,11 @@ a dated revision and keeps the earlier history. See the
 
 ### Updates and privacy
 
-The companion can notify you about new GitHub releases. It never installs updates
-or flashes firmware automatically. To disable background release checks, open
-**Updates** and uncheck **Automatically check GitHub releases**. Pricing-page
-checks are separate and remain enabled.
+Install [3.12.3.11](https://github.com/roel-v/CodexMeter-Companion/releases/tag/windows-c6-2026.12.15)
+or newer manually once. Open **Updates** and choose **Automatic** to verify and
+install future signed Windows releases. **Notify only** is the default.
+**Disabled** turns off background checks. Firmware updates are always manual.
+[How updates and rollback work](README.windows.md#companion-updates).
 
 Usage processing and diagnostics stay on your computer. The release and pricing
 checks contact GitHub and OpenAI respectively, without sending chat contents or
@@ -203,7 +204,7 @@ It shows which readings work and why others are unavailable. CodexMeter warns on
 format, or after five minutes of missing readings when the cause is unknown. Closing Codex and computer sleep do
 not count as an unexplained outage. A warning clears after fresh data validates twice.
 
-Use **Check for updates…** to open the update dialog. Nothing is installed automatically. **Copy diagnostics** copies
+Use **Check for updates…** to open the update dialog. Only the Automatic setting enables installation. **Copy diagnostics** copies
 a local report without chat text, account IDs, credentials or personal paths. Opening the warning makes no network
 request. A Codex version number alone cannot establish compatibility with undocumented future format changes.
 

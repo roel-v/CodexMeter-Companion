@@ -88,13 +88,14 @@ def self_test(output: Path) -> int:
             store = UpdateStore(Path(scratch) / "updates.json")
             dialog = show_updates(root, store)
             root.update()
-            checkbox = next(w for frame in dialog.winfo_children()
-                            for w in frame.winfo_children()
-                            if str(w).endswith(".automatic_updates"))
-            checkbox.invoke()
-            assert not UpdateStore(store.path).automatic_enabled()
-            checkbox.invoke()
-            assert UpdateStore(store.path).automatic_enabled()
+            modes = {w.winfo_name(): w for frame in dialog.winfo_children()
+                     for w in frame.winfo_children() if w.winfo_name().startswith("updates_")}
+            for mode in ("automatic", "disabled", "notify"):
+                modes["updates_" + mode].invoke()
+                assert UpdateStore(store.path).mode() == mode
+            from .auto_update import PUBLIC_KEY
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            assert Ed25519PublicKey.from_public_bytes(PUBLIC_KEY).public_bytes_raw() == PUBLIC_KEY
             dialog.destroy()
         result["update_preference_checkbox"] = True
         command = app_command("cli", "devices", "list")
@@ -131,6 +132,9 @@ def self_test(output: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "--apply-update":
+        from .auto_update import worker
+        return worker(*args[1:])
     if args and args[0] == "--daemon":
         from .daemon import main as daemon_main
         return daemon_main(args[1:])
