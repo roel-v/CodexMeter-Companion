@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from .compatibility import ContractError
-from .compatibility_readers import read_roots
+from .compatibility_readers import read_global_settings, read_roots
 from .settings import APP_DIR
 
 VARIABLE = "CODEX_CLI_PATH"
@@ -139,8 +139,8 @@ def configure(turn_on):
 
 
 def sidebar_roots(home):
-    data = json.loads((home / ".codex-global-state.json").read_text(encoding="utf-8"))
     keys = {"thread-project-assignments": dict, "projectless-thread-ids": list, "pinned-thread-ids": list}
+    data = read_global_settings(home, keys, "inventory")
     if not isinstance(data, dict) or not keys.keys() & data.keys():
         raise ContractError(field="inventory")
     visible = set()

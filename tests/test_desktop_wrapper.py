@@ -9,6 +9,63 @@ from codexmeter.chat_activity import ChatActivity
 from codexmeter.compatibility import ContractError
 
 
+@pytest.mark.parametrize("legacy_file", [True, False])
+def test_sqlite_desktop_counts_and_read_updates(tmp_path, legacy_file):
+    key = "electron-thread-read-state-v1"
+
+    def badges(ids):
+        return {"unreadByIdentity": {"account": {"local:host": ids, "durable:host": ["remote"]}}}
+
+    if legacy_file:
+        (tmp_path / ".codex-global-state.json").write_text(json.dumps({
+            "projectless-thread-ids": ["stale", "old"], key: badges(["old"])}))
+    settings = tmp_path / ".codex-global-state.sqlite"
+    with sqlite3.connect(settings) as db:
+        db.execute("CREATE TABLE settings(scope, key, value, PRIMARY KEY(scope, key)) WITHOUT ROWID")
+        db.executemany("INSERT INTO settings VALUES ('global', ?, ?)", [
+            ("thread-project-assignments", json.dumps({"run": {"projectKind": "local"}, "old": {}})),
+            ("projectless-thread-ids", '["wait", "remote"]'),
+            ("pinned-thread-ids", '["done", "child", "archived"]'),
+            (key, json.dumps(badges(["run", "wait", "done", "section", "archived", "child"])))])
+        db.execute("INSERT INTO settings VALUES ('atom', 'pinned-thread-ids', 'invalid')")
+    with sqlite3.connect(tmp_path / "state_5.sqlite") as db:
+        db.executescript("CREATE TABLE threads(id, archived, source, thread_section_id);"
+                         "CREATE TABLE thread_spawn_edges(child_thread_id);"
+                         "INSERT INTO thread_spawn_edges VALUES ('child')")
+        db.executemany("INSERT INTO threads VALUES (?, ?, 'vscode', ?)", [
+            (t, int(t == "archived"), "s" if t == "section" else None)
+            for t in ("run", "wait", "done", "old", "remote", "stale", "section", "child", "archived")])
+    with sqlite3.connect(tmp_path / "thread_history_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_turns(thread_id, status, rollout_ordinal)")
+        db.executemany("INSERT INTO thread_turns VALUES (?, 'completed', 1)",
+                       [(t,) for t in ("run", "wait", "done", "old", "remote", "section", "child", "archived")])
+
+    def snapshot(home, roots):
+        assert roots == {"run", "wait", "done", "old", "remote", "section"}
+        return "ok", {"run": "running", "wait": "waiting"}
+
+    def sample():
+        activity = ChatActivity(tmp_path)
+        asyncio.run(activity._wrapper_sample(None, snapshot, wrapper.sidebar_roots))
+        return tuple(activity.payload.data[k] for k in ("run", "wait", "done"))
+
+    assert sample() == (1, 1, 2)
+    with sqlite3.connect(settings) as db:
+        db.execute("UPDATE settings SET value=? WHERE key=?", (json.dumps(badges([])), key))
+    assert sample() == (1, 1, 0)
+
+
+@pytest.mark.parametrize("value", [None, "bad json", "{}"])
+def test_invalid_sqlite_settings_never_use_stale_json(tmp_path, value):
+    (tmp_path / ".codex-global-state.json").write_text('{"pinned-thread-ids": ["stale"]}')
+    with sqlite3.connect(tmp_path / ".codex-global-state.sqlite") as db:
+        db.execute("CREATE TABLE settings(scope, key, value)")
+        if value is not None:
+            db.execute("INSERT INTO settings VALUES ('global', 'pinned-thread-ids', ?)", (value,))
+    with pytest.raises(ContractError):
+        wrapper.sidebar_roots(tmp_path)
+
+
 def test_sidebar_filters_hidden_helpers_and_archived_chats(tmp_path):
     (tmp_path / ".codex-global-state.json").write_text(json.dumps({
         "thread-project-assignments": {"project": "folder"}, "pinned-thread-ids": ["pin", "archived"],

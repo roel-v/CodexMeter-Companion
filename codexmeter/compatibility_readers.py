@@ -19,6 +19,31 @@ def open_database(path):
         raise FileNotFoundError()
     return closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1))
 
+def read_global_settings(home, keys, field):
+    """Desktop leaves a frozen JSON snapshot behind after migrating to SQLite."""
+    path = home / ".codex-global-state.sqlite"
+    try:
+        try:
+            path.stat()
+        except FileNotFoundError:
+            return json.loads((home / ".codex-global-state.json").read_text(encoding="utf-8"))
+
+        with open_database(path) as db:
+            schema(db, {"settings": ["scope", "key", "value"]}, field)
+            placeholders = ",".join("?" for _ in keys)
+            rows = db.execute(
+                f"SELECT key, value FROM settings WHERE scope='global' AND key IN ({placeholders})",
+                tuple(keys))
+            return {key: json.loads(value) for key, value in rows}
+    except (TypeError, json.JSONDecodeError, UnicodeDecodeError):
+        raise ContractError(field=field) from None
+
+
+def _unread_identities(home):
+    key = "electron-thread-read-state-v1"
+    return read_global_settings(home, (key,), "unread")[key]["unreadByIdentity"]
+
+
 def read_roots(home, *, sidebar_ids=None):
     """With a sidebar inventory, include native section, project and pin assignments too."""
     with open_database(home / "state_5.sqlite") as db:
@@ -45,8 +70,7 @@ def read_unread(home, roots):
 
 def read_unread_snapshot(home, roots):
     try:
-        raw = json.loads((home / ".codex-global-state.json").read_text(encoding="utf-8"))
-        identities = raw["electron-thread-read-state-v1"]["unreadByIdentity"]
+        identities = _unread_identities(home)
         if not isinstance(identities, dict):
             raise TypeError()
         if len(identities) != 1:
@@ -77,8 +101,7 @@ def read_unread_snapshot(home, roots):
                     completed.add(tid)
     # The account may change while SQLite is being read. Reject that mixed sample.
     try:
-        current = json.loads((home / ".codex-global-state.json").read_text(encoding="utf-8"))
-        current = current["electron-thread-read-state-v1"]["unreadByIdentity"]
+        current = _unread_identities(home)
         if not isinstance(current, dict) or list(current) != [identity]:
             raise LookupError("ambiguous_account")
     except (KeyError, TypeError, ValueError):
